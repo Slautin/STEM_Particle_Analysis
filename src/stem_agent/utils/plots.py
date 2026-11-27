@@ -10,6 +10,8 @@ Uses matplotlib.figure.Figure directly, so it never changes the notebook backend
                                                    (notebook show_progress_z / show_progress_abb)
     plot_particles(image, labels, particles, title, path)
                                                    outlines + numbered aim points (notebook cell 24)
+    plot_clusters(image, points, clusters, names, x, means, title, path)
+                                                   EDS clusters: spots by cluster | mean spectra
     plot_summary(state, image, labels, spectra, path)  one page per run (save node)
     plot_graph(graph, path)                        the LangGraph graph, drawn locally
 The plot_* functions return the Figure (shown by Jupyter) and save it when a path is given.
@@ -85,6 +87,36 @@ def plot_spectra(spectra: list[np.ndarray], labels: list[str], path: str | Path,
     _draw_spectra(ax_eds, spectra, labels, elements)
     fig.savefig(path, dpi=100)
     return Path(path)
+
+
+def plot_clusters(image: np.ndarray, points: list[tuple[float, float]], clusters: list[int],
+                  names: list[str], x: list, means: list[np.ndarray], title: str = "",
+                  path: str | Path | None = None) -> Figure:
+    """Left: the image, each beam spot (row, col) in its cluster's colour. Right: mean spectrum per
+    cluster against x (keV), or mean share per element (x = element names)."""
+    fig = Figure(figsize=(14, 5.5), layout="constrained")
+    ax_img, ax_spec = fig.subplots(1, 2, width_ratios=[1, 1.6])
+    ax_img.imshow(image, cmap="gray", interpolation="none")
+    for (row, col), cluster, name in zip(points, clusters, names):
+        color = f"C{(cluster - 1) % 10}"
+        ax_img.plot(col, row, "o", mfc="none", mec=color, ms=10, mew=2)
+        ax_img.text(col + 4, row - 4, name, color=color, weight="bold")
+    ax_img.set_title("beam positions by cluster")
+    ax_img.axis("off")
+    names_x = isinstance(x[0], str)
+    for cluster, mean in enumerate(means, start=1):
+        label = f"cluster {cluster} ({clusters.count(cluster)})"
+        ax_spec.plot(np.arange(len(x)) if names_x else x, mean, "o-" if names_x else "-",
+                     color=f"C{(cluster - 1) % 10}", lw=1.2, label=label)
+    if names_x:
+        ax_spec.set_xticks(np.arange(len(x)), x)
+    ax_spec.set(xlabel="element" if names_x else "energy (keV)", ylabel="share of counts",
+                title="mean spectrum per cluster")
+    ax_spec.legend(frameon=False)
+    fig.suptitle(title)
+    if path is not None:
+        fig.savefig(path, dpi=100)
+    return fig
 
 
 def plot_summary(state: dict, image: np.ndarray | None, labels: np.ndarray | None,

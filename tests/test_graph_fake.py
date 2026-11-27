@@ -11,7 +11,7 @@ from stem_agent.graphs.particle_graph import build_graph, check_settings, run
 from stem_agent.utils.plots import plot_graph
 
 NODES = ["preflight", "status_start", "move", "tune", "auto_focus", "set_fov", "overview", "segment",
-         "eds", "status_end", "save"]
+         "eds", "cluster", "status_end", "save"]
 
 
 def quick(instrument="twin", **extra) -> dict:
@@ -29,7 +29,7 @@ def test_graph_structure():
     drawable = build_graph().get_graph()
     assert [n for n in drawable.nodes if not n.startswith("__")] == NODES
     jumps = {e.source for e in drawable.edges if e.target == "status_end" and e.conditional}
-    assert jumps == set(NODES[:8])                     # every step up to segment can jump
+    assert jumps == set(NODES[:9])                     # every step up to eds can jump
     assert ("tune", "tune") in {(e.source, e.target) for e in drawable.edges}   # the protocol loop
 
 
@@ -57,8 +57,10 @@ async def test_normal_run(fake):
     assert len(state["spectra"]) == min(len(state["particles"]), 20)
     assert len(state["snapshots"]) == 2 and Path(state["summary_path"]).exists()   # start, end
     assert (Path(state["run"]["run_dir"]) / "summary.png").exists()
+    assert {r["cluster"] for r in state["spectra"]} == {1}                       # one spectrum: one group
     saved = summary(state)
     assert saved["run_status"] == "ok" and saved["tuning"]["A1"]["n_images"] > 0
+    assert saved["clustering"]["k"] == 2
 
 
 async def test_auto_focus_runs_after_the_protocol(fake):
@@ -119,6 +121,7 @@ async def test_not_ready_moves_nothing(fake_real):
     ({"sam": {"min_visible": 0}}, "bad sam settings"),
     ({"sam": {"min_area": 5}}, "unknown sam settings"),
     ({"sam": {"min_bright": 1.5}}, "bad sam settings"),
+    ({"cluster": {"k": 1}}, "bad cluster settings"),
     ({"sam": {"min_diameter_nm": 5.0, "max_diameter_nm": 5.0}}, "max_diameter_nm must be > min"),
     ({"auto_focus": {"metric": "entropy"}}, "auto_focus metric"),
     ({"max_particles": 0}, "max_particles"),

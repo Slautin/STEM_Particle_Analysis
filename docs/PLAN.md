@@ -41,11 +41,12 @@ STEM_Particle_Analysis/
 │   ├── mcp/
 │   │   ├── client.py          # MultiServerMCPClient wrapper (from SPM)
 │   │   └── session.py         # call(short_name, value), InstrumentError
-│   ├── data/tiled_io.py       # read_image, read_spectrum (real 4096-ch + twin per-element)
+│   ├── data/tiled_io.py       # read_image, read_spectrum (real 4096-ch + twin per-element), read_energy_ev
 │   ├── analysis/
 │   │   ├── metrics.py         # contrast, edge_sharpness, entropy, high_frequency_power
 │   │   ├── optimizer.py       # QuadraticSearch: 1D/2D, ask/tell, hard bounds
-│   │   └── segmentation.py    # otsu; sam_particles: cleans the SAM2 device's labels
+│   │   ├── segmentation.py    # otsu; sam_particles: cleans the SAM2 device's labels
+│   │   └── clustering.py      # k-means on EDS spectrum shapes (window, bins, sqrt, PCA)
 │   ├── states/experiment_state.py
 │   ├── nodes/
 │   │   ├── common.py          # get_stage, move_stage, acquire_haadf (shared by several nodes)
@@ -60,6 +61,7 @@ STEM_Particle_Analysis/
 │   │   ├── segment_node.py    # Otsu, local (not in the graph)
 │   │   ├── sam_segment_node.py   # the graph's segment step: SAM2 device on the overview
 │   │   ├── eds_node.py
+│   │   ├── cluster_node.py    # k-means on the spectra (settings["cluster"]), no MCP
 │   │   └── save_node.py
 │   ├── graphs/particle_graph.py   # nodes + router (next / save on failure / skip EDS)
 │   └── utils/
@@ -90,6 +92,7 @@ Every node has the same shape: `async def x_node(state) -> dict`. It reads its i
 | find particles (graph: SAM) | `SEGMENTATION_segment` on the overview key | `segmentation`, `particles` | – | cell 28 (SAM) | ✅ fake; check time on the microscope |
 | find particles (Otsu, node only) | none (local) | `segmentation`, `particles` | – | cell 21 | ✅ |
 | EDS | `place_beam`, `acquire_spectrum` | `spectra` | – | cells 22, 29 | ✅ (twin gives per-element values) |
+| cluster | none (spectra from the run folder, energy axis from Tiled metadata) | `spectra[i].cluster`, `clustering` | – | new | ✅ fake + one real run |
 | status (status_end) | the same `status_node` | `snapshots` (+1), `current` | – | new | ✅ |
 | save | `blank_beam` (optional) | `run_status`, `summary.json` | – | new | ✅ |
 
@@ -108,7 +111,8 @@ class ParticleRunState(TypedDict):
     images:   NotRequired[list[Overview]]         # every overview_node image: [0] first, [-1] latest
     segmentation: NotRequired[Segmentation]       # method, mask_path, overlay_path, n
     particles: NotRequired[list[Particle]]        # id, row, col, area_px, beam_xy
-    spectra:   NotRequired[list[SpectrumRecord]]  # particle_id, tiled_key, npy_path
+    spectra:   NotRequired[list[SpectrumRecord]]  # particle_id, tiled_key, npy_path, cluster
+    clustering: NotRequired[Clustering]           # k, silhouette, sizes, clusters.json / .png
     run_status: NotRequired[Literal["running", "ok", "no_particles", "failed"]]
     error:     NotRequired[str]
 ```

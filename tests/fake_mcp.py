@@ -59,6 +59,7 @@ class FakeMicroscope:
         self.calls: list[tuple[str, dict]] = []
         self.image = np.zeros((64, 64))
         self.spectrum = (np.arange(8, dtype=float), None)
+        self.dispersion_ev = 1000.0                    # spectrum metadata; None = no calibration
         self.sharp = None
         self.sam_labels = None
         self.defocus = 0.0
@@ -214,5 +215,7 @@ class FakeMicroscope:
         monkeypatch.setattr(tiled_io, "read_image", lambda key, detector="HAADF": self.current_image())
         monkeypatch.setattr(tiled_io, "read_spectrum", lambda key: self.spectrum)
         monkeypatch.setattr(tiled_io, "read_labels", lambda key: self.segmented)
+        monkeypatch.setattr(tiled_io, "read_energy_ev", lambda key, n: None if self.dispersion_ev is None
+                            else self.dispersion_ev * np.arange(n))
         monkeypatch.setattr(config, "RUNS_ROOT", tmp_path / "runs")
         return self

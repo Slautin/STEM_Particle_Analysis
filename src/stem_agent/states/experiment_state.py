@@ -46,6 +46,14 @@ class AutoFocusSettings(TypedDict, total=False):      # overrides of config.AUTO
     max_wait_s: float
 
 
+class ClusterSettings(TypedDict, total=False):        # overrides of config.CLUSTER
+    k: int
+    min_kev: float
+    max_kev: float
+    bin_ev: float
+    n_pc: int
+
+
 class RunSettings(TypedDict):
     instrument: Literal["twin", "real"]        # config.INSTRUMENTS key
     stage_xy_m: NotRequired[tuple[float, float] | None]    # stage x, y for the move node; None: stay
@@ -57,6 +65,7 @@ class RunSettings(TypedDict):
     segmentation: NotRequired[SegmentationSettings]    # Otsu segment_node
     sam: NotRequired[SamSettings]              # sam_segment_node (the particle graph)
     auto_focus: NotRequired[AutoFocusSettings]   # auto_focus_node runs only when present
+    cluster: NotRequired[ClusterSettings]      # cluster_node
     blank_beam_at_end: NotRequired[bool]      # save node blanks the beam; default off
     run_tag: NotRequired[str]
 
@@ -139,6 +148,16 @@ class SpectrumRecord(TypedDict):
     tiled_key: str
     npy_path: str
     elements: NotRequired[list[str]]           # twin: one value per element
+    cluster: NotRequired[int]                  # cluster_node: 1 = the largest group
+
+
+class Clustering(TypedDict):                   # cluster_node
+    k: int
+    settings: dict
+    silhouette: float                          # -1..1: > 0.5 clear groups, < 0.25 weak
+    sizes: list[int]                           # spectra per cluster, cluster 1 first
+    json_path: str                             # clusters.json
+    figure_path: str                           # clusters.png
 
 
 class ParticleRunState(TypedDict):
@@ -152,6 +171,7 @@ class ParticleRunState(TypedDict):
     segmentation: NotRequired[Segmentation]
     particles: NotRequired[list[Particle]]
     spectra: NotRequired[list[SpectrumRecord]]
+    clustering: NotRequired[Clustering]
     run_status: NotRequired[Literal["running", "ok", "no_particles", "failed"]]
     errors: NotRequired[Annotated[list[str], operator.add]]   # every failure, in order
     finished: NotRequired[str]                 # ISO time, set by save

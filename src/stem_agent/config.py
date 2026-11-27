@@ -119,6 +119,11 @@ SEGMENTATION = {"method": "otsu", "smooth_nm": 0.3, "min_diameter_nm": 1.0, "edg
 SAM = {"min_visible": 0.5, "min_diameter_nm": 0.0, "max_diameter_nm": None, "edge_px": 1,
        "min_bright": 0.0}
 
+# EDS clustering (cluster_node): basic k-means on spectrum shapes, no element list needed.
+# k: clusters; min_kev / max_kev: energy window (0.4 keV drops the zero peak and C K);
+# bin_ev: channels summed per bin; n_pc: PCA components kept (the rest is mostly counting noise)
+CLUSTER = {"k": 2, "min_kev": 0.4, "max_kev": 20.0, "bin_ev": 100.0, "n_pc": 3}
+
 # OptiSTEM C1/A1 autofocus (auto_focus_node); the node runs only when settings has "auto_focus".
 # fov_m: set before (None = keep); metric: before/after check (larger = better);
 # worse_tolerance: after < before x (1 - this) counts as worse -> defocus restored
@@ -222,6 +227,18 @@ def sam_settings(settings: dict) -> dict:
         raise ValueError(f"bad sam settings: {cfg}")
     if cfg["max_diameter_nm"] is not None and not cfg["max_diameter_nm"] > cfg["min_diameter_nm"]:
         raise ValueError(f"sam max_diameter_nm must be > min_diameter_nm: {cfg}")
+    return cfg
+
+
+def cluster_settings(settings: dict) -> dict:
+    """CLUSTER with settings["cluster"] merged, checked. ValueError on a typo or a bad value."""
+    override = settings.get("cluster") or {}
+    unknown = set(override) - set(CLUSTER)
+    if unknown:
+        raise ValueError(f"unknown cluster settings: {sorted(unknown)}")
+    cfg = {**CLUSTER, **override}
+    if cfg["k"] < 2 or not 0 <= cfg["min_kev"] < cfg["max_kev"] or cfg["bin_ev"] <= 0 or cfg["n_pc"] < 1:
+        raise ValueError(f"bad cluster settings: {cfg}")
     return cfg
 
 

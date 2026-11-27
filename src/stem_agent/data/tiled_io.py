@@ -5,6 +5,8 @@
     read_spectrum(key) -> (values, elements | None)
                                                real: channel counts (4096); twin: one value per
                                                element, names in the dataset metadata
+    read_energy_ev(key, n) -> energies | None  real: n channel energies (eV) from Dispersion /
+                                               OffsetEnergy; twin: None
     read_labels(key) -> (labels, areas)        SEGMENTATION device output: label image
                                                (0 = background, 1..N) and its area_statistics
 
@@ -67,6 +69,17 @@ def read_spectrum(key: str) -> tuple[np.ndarray, list[str] | None]:
     if isinstance(elements, str):                    # HDF5 attrs keep lists as JSON text
         elements = json.loads(elements) if elements.startswith("[") else [elements]
     return values, [e.decode() if isinstance(e, bytes) else str(e) for e in elements]
+
+
+def read_energy_ev(key: str, n: int) -> np.ndarray | None:
+    """Energy of each of n channels, eV, from the spectrum metadata (Dispersion, OffsetEnergy).
+    None without a calibration (twin: one value per element)."""
+    node = _tiled()[key]
+    child = _child(node, "spectrum")
+    meta = dict(getattr(child if child is not None else node, "metadata", None) or {})
+    if "Dispersion" not in meta:
+        return None
+    return float(meta.get("OffsetEnergy", 0)) + float(meta["Dispersion"]) * np.arange(n)
 
 
 def read_labels(key: str) -> tuple[np.ndarray, list[dict]]:

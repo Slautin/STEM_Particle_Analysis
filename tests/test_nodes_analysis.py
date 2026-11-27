@@ -12,6 +12,7 @@ from conftest import one, sam_cluster, started
 
 from stem_agent.analysis.synthetic import blur, particle_image
 from stem_agent.mcp import session
+from stem_agent.nodes.cluster_node import cluster_node
 from stem_agent.nodes.overview_node import overview_node
 from stem_agent.nodes.sam_segment_node import sam_segment_node
 from stem_agent.nodes.segment_node import segment_node
@@ -369,3 +370,61 @@ async def test_sam_labels_must_match_the_overview(fake):
     fake.sam_labels = (np.zeros((16, 16), dtype=np.uint32), [])
     update = await sam_segment_node(await with_overview())
     assert update["run_status"] == "failed" and "do not match the overview" in update["errors"][0]
+
+
+# --- cluster: k-means on the EDS spectra ---
+
+def with_spectra(state: dict, spectra: list, elements=None) -> dict:
+    """state + one particle and one saved spectrum per entry, as eds_node leaves them."""
+    run_dir = Path(state["run"]["run_dir"])
+    (run_dir / "spectra").mkdir(exist_ok=True)
+    particles, records = [], []
+    for i, values in enumerate(spectra, start=1):
+        path = run_dir / "spectra" / f"particle_{i:03d}.npy"
+        np.save(path, np.asarray(values, dtype=float))
+        particles.append({"id": i, "row": 5.0 * i, "col": 5.0 * i})
+        record = {"particle_id": i, "beam_xy": [0.1 * i, 0.1 * i], "tiled_key": f"spectrum-{i}",
+                  "npy_path": str(path)}
+        if elements:
+            record["elements"] = elements
+        records.append(record)
+    return {**state, "particles": particles, "spectra": records}
+
+
+def peak(channel: int, n: int = 64) -> np.ndarray:
+    values = np.ones(n)
+    values[channel] = 50.0
+    return values
+
+
+async def test_cluster_channel_spectra(fake):
+    fake.dispersion_ev = 500.0                                       # 64 channels: 0..31.5 keV
+    state = with_spectra(await with_overview(), [peak(5), peak(9), peak(9), peak(5), peak(9)])
+    update = await cluster_node(state)
+    assert [r["cluster"] for r in update["spectra"]] == [2, 1, 1, 2, 1]   # 1 = the larger group
+    assert update["clustering"]["sizes"] == [3, 2] and update["clustering"]["silhouette"] > 0.9
+    saved = json.loads(Path(update["clustering"]["json_path"]).read_text())
+    assert [p["cluster"] for p in saved["particles"]] == [2, 1, 1, 2, 1]
+    assert Path(update["clustering"]["figure_path"]).exists()
+
+
+async def test_cluster_twin_elements(fake):
+    state = with_spectra(await with_overview(cluster={"k": 2}),
+                         [[0.9, 0.1], [0.2, 0.8], [0.8, 0.2]], elements=["Au", "Pt"])
+    update = await cluster_node(state)
+    assert [r["cluster"] for r in update["spectra"]] == [1, 2, 1]
+
+
+async def test_cluster_without_calibration_fails(fake):
+    fake.dispersion_ev = None
+    update = await cluster_node(with_spectra(await with_overview(), [peak(5)] * 3))
+    assert update["run_status"] == "failed" and "no energy calibration" in update["errors"][0]
+
+
+async def test_cluster_skips_too_few_spectra(fake):
+    assert await cluster_node(with_spectra(await with_overview(), [peak(5)] * 2)) == {}
+
+
+async def test_cluster_settings_checked(fake):
+    update = await cluster_node(with_spectra(await with_overview(cluster={"kk": 3}), [peak(5)] * 3))
+    assert update["run_status"] == "failed" and "unknown cluster settings" in update["errors"][0]

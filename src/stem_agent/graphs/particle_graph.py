@@ -1,13 +1,14 @@
 """Particle-analysis graph.
 
     preflight -> status_start -> move -> tune (loops over settings.protocol) -> auto_focus -> set_fov
-              -> overview -> segment -> eds -> status_end -> save -> END
+              -> overview -> segment -> eds -> cluster -> status_end -> save -> END
 
     after every node: the next one, or status_end when run_status is "failed" / "no_particles"
     status_end and save always run, so every run leaves a record
     status_start and status_end are the same status_node; only the first snapshot gates
     segment = sam_segment_node (SAM2 device on the overview image; settings["sam"])
     auto_focus runs OptiSTEM only when settings has "auto_focus"; otherwise it is skipped
+    cluster = k-means on the EDS spectra (settings["cluster"]); no microscope calls
 
     build_graph() -> compiled LangGraph graph
     check_settings(settings)                         every node's settings; ValueError if bad
@@ -16,8 +17,10 @@
 """
 from langgraph.graph import END, START, StateGraph
 
-from stem_agent.config import auto_focus_settings, check_fov, protocol_settings, sam_settings
+from stem_agent.config import (auto_focus_settings, check_fov, cluster_settings, protocol_settings,
+                               sam_settings)
 from stem_agent.nodes.auto_focus_node import auto_focus_node
+from stem_agent.nodes.cluster_node import cluster_node
 from stem_agent.nodes.eds_node import eds_node, eds_settings
 from stem_agent.nodes.move_stage_node import move_stage_node
 from stem_agent.nodes.overview_node import overview_node
@@ -39,6 +42,7 @@ STEPS = [
     ("overview", overview_node),
     ("segment", sam_segment_node),             # SAM2 on the overview image
     ("eds", eds_node),
+    ("cluster", cluster_node),                 # k-means on the spectra
 ]
 STOP = ("failed", "no_particles")
 
@@ -92,6 +96,7 @@ def check_settings(settings: dict) -> None:
                          "(min_visible, min_diameter_nm, edge_px), not 'segmentation'")
     sam_settings(settings)
     eds_settings(settings)
+    cluster_settings(settings)
 
 
 def mermaid() -> str:
